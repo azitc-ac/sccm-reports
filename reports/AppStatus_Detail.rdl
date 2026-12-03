@@ -154,9 +154,9 @@ WHERE ads.MachineName = @ComputerName
 )
 -- One row per product: the newest version deployed to this client. A product
 -- deployed in two versions - the new one published, the old deployment not
--- retired yet - was listed and counted twice, and the older row said nothing
--- the newer one does not say better. AndereVersionen carries how many were
--- dropped, for the hint on the target version.
+-- retired yet - would otherwise be listed and counted twice, and the older row
+-- says nothing the newer one does not say better. AndereVersionen carries how
+-- many were dropped, for the hint on the target version.
 SELECT MachineName, AppName, Publisher, SoftwareVersion, StatusText, InstallDatum, InstallDatumHinweis,
        ARP_Version, LetzteInventory, InventoryAlterTage, AndereVersionen
 FROM (

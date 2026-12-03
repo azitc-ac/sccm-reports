@@ -54,8 +54,7 @@ function Test-ReportLocalComputer {
 }
 
 <#
-    Where this machine knows an SMS Provider from, in the order worth trying.
-    Taken from the AZITC Toolkit, where it was measured against a real console:
+    Where this machine knows an SMS Provider from, in the order worth trying:
     the connection history is what an admin workstation has, the identity key
     is what the site server has, SMS_ProviderLocation covers the rest.
 #>
@@ -121,9 +120,8 @@ function Get-ReportProviderInfo {
 <#
     SQL Server and database of the site, out of the site server's registry.
 
-    The same read the SCCMAppHelper setup assistant does, and it has been run
-    against two different sites. Falls back to the provider machine and
-    CM_<SiteCode>, which is what a default installation uses.
+    Falls back to the provider machine and CM_<SiteCode>, which is what a
+    default installation uses.
 #>
 function Get-ReportSqlInfo {
     [CmdletBinding()]
