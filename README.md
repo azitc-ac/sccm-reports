@@ -22,7 +22,7 @@ Report languages: German (UI labels). SQL and structure are language-neutral.
 
 ## What counts as deployed
 
-`fn_rbac_AppDeploymentAssetDetails` keeps a client''s asset row after the client has left the
+`fn_rbac_AppDeploymentAssetDetails` keeps a client's asset row after the client has left the
 collection the deployment targets - the deployment itself is untouched, so the row passes every
 join and the report shows a version nobody deploys to that client any more. Every report that
 reads deployments therefore asks for the membership as it is now:
@@ -33,16 +33,16 @@ AND EXISTS (SELECT 1 FROM v_FullCollectionMembership fcm
 ```
 
 The same function also returns **one row per deployment type**, not per deployment: an
-application with a second deployment type beside the tool''s own was listed twice from a single
+application with two deployment types would otherwise be listed twice from a single
 deployment, once with a state and once without. Of the rows of one product the report keeps the
 one that reports a state, then the newest version.
 
 ## One row per product
 
 A product deployed to a client in two versions - the new one published, the deployment of the
-old one not retired yet - was listed twice and counted twice: once as outdated, once as
-installed, and the compliance figure counted the client''s products one too many. The reports
-keep the **newest deployed version** per client and product (the version sorted numerically,
+old one not retired yet - would otherwise be listed and counted twice: once as outdated, once
+as installed, with the client's products counted one too many in the compliance figure. The
+reports keep the **newest deployed version** per client and product (the version sorted numerically,
 four segments; equal keys fall back to the version text, which is what decides between `19c`
 and `18c`). The target version then carries a `+` and a tooltip saying how many older
 deployments of the same product still target this client - the thing to fix is the old
@@ -193,51 +193,11 @@ with Windows authentication:
 
 Exit code 1 when any dataset fails.
 
-## Status
+## Troubleshooting
 
-2026-09-08: the queries were reworked - left-aligned version comparison, `MachineID` instead of
-the computer name, one ARP lookup shared by all reports, enforcement state families - and
-the two scripts were added.
-
-`Test-ReportQueries.ps1` was run against the P01 lab site (CM01, `CM_P01`): all 18 datasets
-of the seven reports return without errors, every column the reports expect is there, and
-no query takes longer than 0.6 seconds. `Publish-Reports.ps1` uploaded all seven reports to
-the same site's reporting point. The first render from the console failed on the reporting
-point's missing SELECT right on `vAppDeploymentAssetDetails`, which is why the reports now go
-through `fn_rbac_AppDeploymentAssetDetails`.
-
-2026-09-10: **the reports were rendered, not only tested.** All seven were re-published and
-rendered through URL access on CM01, and the numbers are the ones the site holds:
-
-| Report | Rendered |
-| --- | --- |
-| Compliance-Übersicht | 3 roles, 11 clients - Standardserver 9 (5 compliant), Terminalserver 1, Testserver-reqApps 1 |
-| Übersicht | renders |
-| Installationsdaten | 18 installations across the applications, with dates and `Kein ARP-Eintrag` where there is none |
-| Details (`ComputerName=CLIENT02`) | 7-Zip 26.02 and Notepad++ 8.9.8, both `Installiert` |
-| Details (Alle Apps) (`ComputerName=CLIENT02`) | the client's full ARP list |
-| Übersicht (Alle Apps) (`CollID=` a `rol-dev-` collection) | the software across that role |
-| Veraltete Apps | no rows - see below |
-
-The drillthrough targets need their parameter to render: `ComputerName` for both detail
-reports, `CollID` for the all-apps overview. That is what the links supply.
-
-**What the signature turned out to be.** `sys.parameters` gives
-`fn_rbac_AppDeploymentAssetDetails(@LocaleID int, @UserSIDs nvarchar(max))`. The locale
-decides nothing here: `0`, `1031`, `1033`, `2057` and even a nonsense `9999` all return the
-same 172 rows, because these names come from the application definitions and are not
-localised. What decides whether the function answers at all is `@UserSIDs` - it wants
-ConfigMgr **admin ids**, not SIDs (a raw SID list fails with a conversion error), and an id
-that belongs to no administrator returns zero rows without complaining.
-
-**`UserTokenSIDs` had to be resolved on the report server.** It was declared with a literal
-default of `0`, a `Prompt` and `MultiValue`. `fn_rbac_GetAdminIDsfromUserSIDs('0')` is `NULL`,
-a query based parameter that returns nothing stops a report before it starts, and so every
-report failed with `rsParameterError` - from the console as well as from the web portal, with
-`ParameterPresenter.GetParameters` at the top of the console's stack.
-
-The built-in ConfigMgr reports on the same server show what it takes, and it is two things,
-not one:
+**`rsParameterError` before the report starts.** The reports resolve the caller on the report
+server, the same way the built-in ConfigMgr reports do. That takes two parts of the RDL, and
+both have to stay in place when a report is edited in Report Builder:
 
 ```xml
 <ReportParameter Name="UserTokenSIDs">
@@ -251,50 +211,37 @@ not one:
 </CodeModules>
 ```
 
-Without the `CodeModules` reference the upload itself is refused with `'SrsResources' is not
-declared`. With both, the caller is resolved on the server: the reports now render with
-nothing passed in - four of the seven directly, the three drillthrough targets once their
-`ComputerName` or `CollID` arrives from the link. No RBAC was switched off to get there.
+Without the `CodeModules` reference the upload is refused with `'SrsResources' is not
+declared`. A literal default instead of the expression resolves to no administrator, the
+query based `UserSIDs` parameter returns nothing, and the report stops with `rsParameterError`.
 
-The outdated-apps report still returns no rows, which is consistent with the overview but
-does not prove the version comparison. A client with a genuinely older version is the
-missing test.
+**`fn_rbac_AppDeploymentAssetDetails(@LocaleID int, @UserSIDs nvarchar(max))`.** The locale
+does not change the result, because the names come from the application definitions and are
+not localised. `@UserSIDs` expects ConfigMgr **admin ids** (from
+`fn_rbac_GetAdminIDsfromUserSIDs`), not SIDs: a raw SID list fails with a conversion error,
+and an id that belongs to no administrator returns zero rows without an error.
 
-2026-09-11: **the built-in `Software Distribution - Application Monitoring` folder had lost
-all of its reports.** The reporting point held 498 reports - our 7 plus 491 built-in - against
-512 RDL in `D:\Program Files\SMS_SRSRP\Reports`. Every other folder matched the source one
-for one; this folder and its `- Hidden` subfolder still existed but were empty, 21 reports
-gone (All application deployments, Application compliance, Application deployments per asset,
-Deployment status, …). How they were deleted is unknown; `Publish-Reports.ps1` never deletes,
-and the folder is the English original of the name our own folder carries in German, which
-makes a mix-up in the portal the most likely story.
+**Drillthrough targets need their parameter.** Both detail reports need `ComputerName`, the
+all-apps overview needs `CollID`. Opened on their own they wait for the value; opened through
+a link they receive it.
 
-The reporting point does not notice this on its own. `srsrp.log` shows why: each monitoring
-cycle asks the site database for reports *waiting for deployment* (`Found 0 RDL reports
-waiting for deployment in ConfigMgr database`) and never compares the server with the source
-folder, so a restart of the component changes nothing. What does help is resetting its
-initialisation flag, in an elevated shell on the reporting point:
+**The built-in `Software Distribution - Application Monitoring` reports are missing.** The
+reporting point does not restore deleted built-in reports on its own: each monitoring cycle
+only looks for reports *waiting for deployment* in the site database (`srsrp.log`: `Found 0
+RDL reports waiting for deployment in ConfigMgr database`), so restarting the component
+changes nothing. Resetting its initialisation flag does, in an elevated shell on the
+reporting point:
 
 ```powershell
 Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\SMS\SRSRP' -Name SRSInitializeState -Value 0
 Restart-Service SMS_EXECUTIVE
 ```
 
-On the next cycle the component walks every folder, deletes the empty ones and recreates
-them, redeploys all 512 built-in reports (about 0.75 s each, roughly seven minutes in all),
-re-applies the RBAC security policy per folder, and sets the flag back to `1` when it is
-done; it reads `2` while the run is in progress. Folders it does not know - ours - are logged
-as `is kept` and left alone. Afterwards the server held 519 reports, 512 + 7, and the folder
-had all 21 back. The whole run is in `srsrp.log`, with one `Deployed report [...]` line per
-report and no errors.
-
-2026-09-16: the three scripts no longer need server names typed in. `Get-ReportEnvironment.ps1`
-reads the SMS provider, site code, SQL Server, site database and SSRS folder out of the site
-itself, and `customize.ps1`, `Test-ReportQueries.ps1` and `Publish-Reports.ps1` fall back to
-it for every value not passed. The registry and WMI reads it uses are the ones the
-SCCMAppHelper setup assistant and the AZITC toolkit already use against live sites; the
-wiring in these three scripts has not yet been run against one, so the first run is worth
-watching. Where a value had to be guessed, it says so.
+On the next cycle the component recreates its folders, redeploys all built-in reports,
+re-applies the RBAC security policy per folder and sets the flag back to `1` (it reads `2`
+while the run is in progress; expect several minutes). Folders it does not own, such as the
+one holding these reports, are logged as `is kept` and left alone. `Publish-Reports.ps1`
+never deletes reports.
 
 ## Notes and limitations
 
